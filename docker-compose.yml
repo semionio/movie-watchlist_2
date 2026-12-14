@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: movie_watchlist_db
+    environment:
+      POSTGRES_DB: movie_watchlist
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_root_password
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./sql/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./sql/02_indexes.sql:/docker-entrypoint-initdb.d/02_indexes.sql:ro
+      - ./sql/03_triggers_procedures.sql:/docker-entrypoint-initdb.d/03_triggers_procedures.sql:ro
+      - ./sql/04_roles_security.sql:/docker-entrypoint-initdb.d/04_roles_security.sql:ro
+      - ./sql/05_seed_data.sql:/docker-entrypoint-initdb.d/05_seed_data.sql:ro
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d movie_watchlist"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: movie_watchlist_web
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      ConnectionStrings__Admin: "Host=postgres;Port=5432;Database=movie_watchlist;Username=app_admin;Password=Admin_Strong_Pass_2026!"
+      ConnectionStrings__Operator: "Host=postgres;Port=5432;Database=movie_watchlist;Username=app_operator;Password=Operator_Strong_Pass_2026!"
+      ConnectionStrings__Guest: "Host=postgres;Port=5432;Database=movie_watchlist;Username=app_guest;Password=Guest_ReadOnly_2026!"
+
+volumes:
+  pg_data:

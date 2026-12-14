@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Movie Watchlist — Система учёта фильмов и списков просмотра</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Экран авторизации -->
+  <section id="login-screen" class="login-wrapper">
+    <div class="login-card">
+      <h1>Movie Watchlist</h1>
+      <p class="subtitle">Информационная система учёта фильмов, списков просмотра и рецензий (PostgreSQL 16 + .NET 10)</p>
+      <form id="login-form">
+        <label>Логин пользователя
+          <input type="text" id="login-username" placeholder="operator" required />
+        </label>
+        <label>Пароль
+          <input type="password" id="login-password" placeholder="••••••••" required />
+        </label>
+        <button type="submit" class="btn btn-primary full-width">Войти в систему</button>
+      </form>
+      <div class="preset-box">
+        <div class="preset-title">Быстрый выбор тестовой роли СУБД:</div>
+        <div class="preset-buttons">
+          <button type="button" class="btn btn-outline" onclick="fillLogin('admin','admin123')">Администратор (role_admin)</button>
+          <button type="button" class="btn btn-outline" onclick="fillLogin('operator','operator123')">Оператор (role_operator)</button>
+          <button type="button" class="btn btn-outline" onclick="fillLogin('guest','guest123')">Гость (role_guest)</button>
+        </div>
+      </div>
+      <div id="login-error" class="alert alert-danger hidden"></div>
+    </div>
+  </section>
+
+  <!-- Основной интерфейс -->
+  <div id="app-screen" class="hidden">
+    <header class="topbar no-print">
+      <div class="brand">
+        <span class="brand-title">Movie Watchlist</span>
+        <span class="brand-badge">PostgreSQL 16</span>
+      </div>
+      <nav class="nav-menu">
+        <button class="nav-btn active" data-tab="catalog">Каталог фильмов</button>
+        <button class="nav-btn" data-tab="watchlist">Мой список просмотра</button>
+        <button class="nav-btn" data-tab="reviews">Рецензии</button>
+        <button class="nav-btn" data-tab="reports">Отчёты и печать</button>
+        <button class="nav-btn" data-tab="audit">Журнал аудита</button>
+      </nav>
+      <div class="user-panel">
+        <span id="current-user-badge" class="role-pill"></span>
+        <button class="btn btn-small btn-outline" onclick="logout()">Выйти</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <div id="global-alert" class="alert hidden no-print"></div>
+
+      <!-- Вкладка 1: Каталог фильмов -->
+      <section id="tab-catalog" class="tab-panel">
+        <div class="panel-header no-print">
+          <h2>Каталог фильмов</h2>
+          <div class="actions">
+            <input type="text" id="filter-search" placeholder="Поиск по названию..." />
+            <select id="filter-genre"><option value="">Все жанры</option></select>
+            <button class="btn btn-outline" onclick="loadMovies()">Найти</button>
+            <button class="btn btn-primary" onclick="openMovieModal()">+ Добавить фильм</button>
+          </div>
+        </div>
+        <div class="card">
+          <table class="data-table" id="movies-table">
+            <thead>
+              <tr>
+                <th>Название</th>
+                <th>Год</th>
+                <th>Длит. (мин)</th>
+                <th>Режиссёр</th>
+                <th>Жанры</th>
+                <th>Рейтинг</th>
+                <th>Отзывов</th>
+                <th class="no-print">Действия</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Вкладка 2: Мой список просмотра -->
+      <section id="tab-watchlist" class="tab-panel hidden">
+        <div class="panel-header no-print">
+          <h2>Мой список просмотра (Watchlist)</h2>
+          <div class="actions">
+            <select id="watchlist-status-filter" onchange="loadWatchlist()">
+              <option value="">Все статусы</option>
+              <option value="planned">Запланировано (planned)</option>
+              <option value="watching">Смотрю (watching)</option>
+              <option value="watched">Просмотрено (watched)</option>
+              <option value="dropped">Отложено (dropped)</option>
+            </select>
+          </div>
+        </div>
+        <div class="card">
+          <table class="data-table" id="watchlist-table">
+            <thead>
+              <tr>
+                <th>Фильм</th>
+                <th>Год</th>
+                <th>Длит. (мин)</th>
+                <th>Статус</th>
+                <th>Приоритет</th>
+                <th>Общий рейтинг</th>
+                <th class="no-print">Операции (PL/pgSQL)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Вкладка 3: Рецензии -->
+      <section id="tab-reviews" class="tab-panel hidden">
+        <div class="panel-header no-print">
+          <h2>Пользовательские оценки и рецензии</h2>
+        </div>
+        <div class="card">
+          <table class="data-table" id="reviews-table">
+            <thead>
+              <tr>
+                <th>Фильм</th>
+                <th>Пользователь</th>
+                <th>Оценка</th>
+                <th>Комментарий</th>
+                <th>Обновлено</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Вкладка 4: Отчёты и печать -->
+      <section id="tab-reports" class="tab-panel hidden">
+        <div class="panel-header no-print">
+          <h2>Аналитические отчёты</h2>
+          <div class="actions">
+            <button class="btn btn-outline" onclick="exportReportCsv()">Экспорт CSV</button>
+            <button class="btn btn-primary" onclick="window.print()">Печать отчёта</button>
+          </div>
+        </div>
+
+        <div class="print-header">
+          <h2>Аналитический отчёт системы «Movie Watchlist»</h2>
+          <p>Сформировано из СУБД PostgreSQL 16 (представление v_genre_statistics и функция fn_user_watchlist_report)</p>
+        </div>
+
+        <div class="card">
+          <h3>Отчёт № 1. Сводная статистика каталога по жанрам</h3>
+          <table class="data-table" id="report-genres-table">
+            <thead>
+              <tr>
+                <th>Ранг</th>
+                <th>Жанр</th>
+                <th>Количество фильмов</th>
+                <th>Средняя длительность (мин)</th>
+                <th>Средний рейтинг</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3>Отчёт № 2. Персональная статистика списка просмотра</h3>
+          <table class="data-table" id="report-watchlist-table">
+            <thead>
+              <tr>
+                <th>Статус просмотра</th>
+                <th>Количество фильмов</th>
+                <th>Суммарное время (мин)</th>
+                <th>Суммарное время (ч)</th>
+                <th>Средняя личная оценка</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Вкладка 5: Журнал аудита -->
+      <section id="tab-audit" class="tab-panel hidden">
+        <div class="panel-header no-print">
+          <h2>Журнал аудита изменений каталога (audit_log)</h2>
+          <button class="btn btn-outline" onclick="loadAudit()">Обновить</button>
+        </div>
+        <div class="card">
+          <table class="data-table" id="audit-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Таблица</th>
+                <th>Операция</th>
+                <th>ID записи</th>
+                <th>Роль СУБД</th>
+                <th>Дата и время</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Модальное окно добавления фильма -->
+  <div id="movie-modal" class="modal hidden no-print">
+    <div class="modal-content">
+      <h3>Добавление фильма в каталог</h3>
+      <form id="movie-form">
+        <label>Название фильма <input type="text" id="m-title" required /></label>
+        <label>Оригинальное название <input type="text" id="m-orig" /></label>
+        <div class="grid-2">
+          <label>Год выпуска <input type="number" id="m-year" min="1888" max="2100" value="2024" required /></label>
+          <label>Длительность (мин) <input type="number" id="m-dur" min="1" value="120" required /></label>
+        </div>
+        <label>Режиссёр <select id="m-director"></select></label>
+        <label>Жанр <select id="m-genre"></select></label>
+        <label>Описание <textarea id="m-desc" rows="3"></textarea></label>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" onclick="closeModal('movie-modal')">Отмена</button>
+          <button type="submit" class="btn btn-primary">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Модальное окно оценки фильма (sp_complete_and_rate_movie) -->
+  <div id="rate-modal" class="modal hidden no-print">
+    <div class="modal-content">
+      <h3>Завершить просмотр и оценить фильм</h3>
+      <p id="rate-movie-title" class="subtitle"></p>
+      <form id="rate-form">
+        <input type="hidden" id="rate-movie-id" />
+        <label>Оценка (от 1 до 10)
+          <input type="number" id="rate-value" min="1" max="10" value="9" required />
+        </label>
+        <label>Рецензия / комментарий
+          <textarea id="rate-comment" rows="3" placeholder="Впечатления от просмотра..."></textarea>
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" onclick="closeModal('rate-modal')">Отмена</button>
+          <button type="submit" class="btn btn-primary">Сохранить (PL/pgSQL)</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
