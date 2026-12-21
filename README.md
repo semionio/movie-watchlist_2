@@ -75,3 +75,37 @@ movie-watchlist/
 ```bash
 psql -U postgres -d movie_watchlist -f sql/07_test_security.sql
 ```
+
+
+## Доработки производственной практики ПП ПМ.11 (15.12.2026 – 21.12.2026)
+
+### 1. Применение версионированных миграций
+Поверх базовой схемы учебной практики (`01_schema.sql` – `05_seed_data.sql`) применяются миграции `V1`–`V5`:
+
+```bash
+psql -U postgres -d movie_watchlist -f sql/migrations/V1__baseline_up.sql
+psql -U postgres -d movie_watchlist -f sql/migrations/V2__alter_tables_and_roles.sql
+psql -U postgres -d movie_watchlist -f sql/migrations/V3__monitoring_and_logs.sql
+psql -U postgres -d movie_watchlist -f sql/migrations/V4__procedures_triggers_views.sql
+psql -U postgres -d movie_watchlist -f sql/migrations/V5__security_roles_pgcrypto.sql
+```
+
+Проверка реестра применённых версий:
+```sql
+SELECT version, description, applied_by, applied_at FROM schema_migrations ORDER BY applied_at;
+```
+
+### 2. Настройка ролей и безопасности
+В версии V5 добавлены роли `role_monitor` (`app_monitor`) и `role_auditor` (`app_auditor`), а также расширение `pgcrypto`.
+Перед промышленным запуском обязательно смените тестовые пароли учётных записей `app_*` и скопируйте политики из `config/pg_hba.conf` и `config/postgresql.ssl.conf`.
+
+### 3. Резервное копирование и проверка восстановления
+- **Windows (PowerShell + Task Scheduler):** запустите `scripts/register_task.ps1` от имени администратора для создания ежедневного задания `MovieWatchlist_PG_Backup` (02:00). Для ручного запуска используйте `scripts/backup_pg.ps1`.
+- **Linux / Docker (cron):** добавьте в crontab `0 2 * * * /opt/movie_watchlist/scripts/backup_pg.sh >> /var/log/pg_backup.log 2>&1`.
+- **Тестовое восстановление:** выполните `scripts/restore_test.ps1` (создаётся изолированная БД `movie_watchlist_restore_test`, сверяется количество таблиц и записей `movies`, обновляется флаг `restore_verified = TRUE` в таблице `backup_log`).
+
+### 4. Подключение MS Access через ODBC
+1. Установите драйвер `psqlODBC` (x64, совместимый с разрядностью Microsoft Office).
+2. Создайте системный или пользовательский DSN `MovieWatchlist_PG` (порт `5432`, БД `movie_watchlist`, SSL Mode: `prefer`/`require`).
+3. Выполните `sql/scripts/10_access_odbc_views.sql` для создания представлений `v_access_movies` и `v_access_availability_report`.
+4. В MS Access выполните «Внешние данные → Новый источник данных → Из базы данных → Из других источников → База данных ODBC → Связать таблицу с источником данных».
